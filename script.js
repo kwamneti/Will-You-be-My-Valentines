@@ -1,6 +1,24 @@
 // Initialize configuration
 const config = window.VALENTINE_CONFIG;
 
+// Update CSS variables from configuration
+function applyTheme() {
+    const root = document.documentElement;
+
+    // Apply colors
+    root.style.setProperty('--background-color-1', config.colors.backgroundStart);
+    root.style.setProperty('--background-color-2', config.colors.backgroundEnd);
+    root.style.setProperty('--button-color', config.colors.buttonBackground);
+    root.style.setProperty('--button-hover', config.colors.buttonHover);
+    root.style.setProperty('--text-color', config.colors.textColor);
+
+    // Apply animation settings
+    root.style.setProperty('--float-duration', config.animations.floatDuration);
+    root.style.setProperty('--float-distance', config.animations.floatDistance);
+    root.style.setProperty('--bounce-speed', config.animations.bounceSpeed);
+    root.style.setProperty('--heart-explosion-size', config.animations.heartExplosionSize);
+}
+
 // Validate configuration
 function validateConfig() {
     const warnings = [];
@@ -57,6 +75,7 @@ document.title = config.pageTitle;
 window.addEventListener('DOMContentLoaded', () => {
     // Validate configuration first
     validateConfig();
+    applyTheme();
 
     // Set texts from config
     document.getElementById('valentineTitle').textContent = `${config.valentineName}, my love...`;
@@ -77,41 +96,101 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('yesBtn3').textContent = config.questions.third.yesBtn;
     document.getElementById('noBtn3').textContent = config.questions.third.noBtn;
 
-    // Create initial floating elements
-    createFloatingElements();
+    // Start heart particle background
+    initHeartParticles();
 
     // Setup music player
     setupMusicPlayer();
 });
 
-// Create floating hearts and bears
-function createFloatingElements() {
-    const container = document.querySelector('.floating-elements');
-    
-    // Create hearts
-    config.floatingEmojis.hearts.forEach(heart => {
-        const div = document.createElement('div');
-        div.className = 'heart';
-        div.innerHTML = heart;
-        setRandomPosition(div);
-        container.appendChild(div);
-    });
+let heartSystem;
 
-    // Create bears
-    config.floatingEmojis.bears.forEach(bear => {
-        const div = document.createElement('div');
-        div.className = 'bear';
-        div.innerHTML = bear;
-        setRandomPosition(div);
-        container.appendChild(div);
-    });
-}
+function initHeartParticles() {
+    const canvas = document.getElementById('heartCanvas');
+    if (!canvas) return;
 
-// Set random position for floating elements
-function setRandomPosition(element) {
-    element.style.left = Math.random() * 100 + 'vw';
-    element.style.animationDelay = Math.random() * 5 + 's';
-    element.style.animationDuration = 10 + Math.random() * 20 + 's';
+    const ctx = canvas.getContext('2d', { alpha: true });
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const maxParticles = prefersReduced ? 20 : (window.innerWidth < 768 ? 36 : 56);
+
+    const state = {
+        w: 0,
+        h: 0,
+        particles: [],
+        last: 0
+    };
+
+    const heartPath = (x, y, s) => {
+        ctx.beginPath();
+        ctx.moveTo(x, y + s * 0.35);
+        ctx.bezierCurveTo(x, y, x - s * 0.5, y, x - s * 0.5, y + s * 0.35);
+        ctx.bezierCurveTo(x - s * 0.5, y + s * 0.75, x, y + s * 0.95, x, y + s * 1.2);
+        ctx.bezierCurveTo(x, y + s * 0.95, x + s * 0.5, y + s * 0.75, x + s * 0.5, y + s * 0.35);
+        ctx.bezierCurveTo(x + s * 0.5, y, x, y, x, y + s * 0.35);
+        ctx.closePath();
+    };
+
+    const resize = () => {
+        state.w = canvas.clientWidth;
+        state.h = canvas.clientHeight;
+        canvas.width = Math.floor(state.w * dpr);
+        canvas.height = Math.floor(state.h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    const spawn = (burst = false) => {
+        const count = burst ? 24 : 1;
+        for (let i = 0; i < count; i += 1) {
+            state.particles.push({
+                x: Math.random() * state.w,
+                y: burst ? state.h * 0.5 + (Math.random() - 0.5) * 80 : state.h + Math.random() * 40,
+                s: 6 + Math.random() * 10,
+                vx: (Math.random() - 0.5) * (burst ? 0.8 : 0.2),
+                vy: -(0.4 + Math.random() * (burst ? 1.2 : 0.7)),
+                a: 0.5 + Math.random() * 0.5
+            });
+        }
+    };
+
+    const step = (t) => {
+        if (!state.last) state.last = t;
+        const dt = Math.min(32, t - state.last);
+        state.last = t;
+
+        if (!prefersReduced && state.particles.length < maxParticles) {
+            spawn();
+        }
+
+        ctx.clearRect(0, 0, state.w, state.h);
+        for (let i = state.particles.length - 1; i >= 0; i -= 1) {
+            const p = state.particles[i];
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.a -= dt * 0.00015;
+
+            if (p.y < -40 || p.a <= 0) {
+                state.particles.splice(i, 1);
+                continue;
+            }
+
+            ctx.globalAlpha = Math.max(p.a, 0);
+            ctx.fillStyle = 'rgba(255, 93, 143, 1)';
+            heartPath(p.x, p.y, p.s);
+            ctx.fill();
+        }
+
+        ctx.globalAlpha = 1;
+        requestAnimationFrame(step);
+    };
+
+    resize();
+    window.addEventListener('resize', resize);
+    requestAnimationFrame(step);
+
+    heartSystem = {
+        burst: () => spawn(true)
+    };
 }
 
 // Function to show next question
@@ -190,13 +269,8 @@ function celebrate() {
 
 // Create heart explosion animation
 function createHeartExplosion() {
-    for (let i = 0; i < 50; i++) {
-        const heart = document.createElement('div');
-        const randomHeart = config.floatingEmojis.hearts[Math.floor(Math.random() * config.floatingEmojis.hearts.length)];
-        heart.innerHTML = randomHeart;
-        heart.className = 'heart';
-        document.querySelector('.floating-elements').appendChild(heart);
-        setRandomPosition(heart);
+    if (heartSystem && typeof heartSystem.burst === 'function') {
+        heartSystem.burst();
     }
 }
 
